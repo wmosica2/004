@@ -1,0 +1,1507 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>蠟筆量量看 — 3D 長度間接比較遊戲</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
+  <!-- Classic non-module Three.js r128 (no ES modules, no OrbitControls) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background: #efe7da;
+    }
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+    .btn-3d {
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-3d:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2) !important;
+    }
+    .btn-3d:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.88); opacity: 0; }
+      70% { transform: scale(1.03); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.45);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(217, 119, 6, 0.45);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="bg-[#efe7da] text-slate-800 select-none">
+
+  <!-- 主版面：電腦左右並排，平板/手機上下排列 -->
+  <div class="flex flex-col lg:flex-row w-full h-full">
+
+    <!-- 左側 / 上方：3D 互動桌面區 -->
+    <div class="relative flex-1 min-h-[48vh] lg:min-h-full bg-[#efe7da] overflow-hidden">
+      <div id="canvas-container"></div>
+
+      <!-- 浮動 HTML 標籤層（避免 3D 標籤被裁切在畫面左側邊緣） -->
+      <div id="floating-labels" class="pointer-events-none absolute inset-0 overflow-hidden z-[5]">
+        <div id="badge-a" class="absolute hidden -translate-y-1/2 px-3 py-1.5 rounded-full bg-rose-600 text-white font-black text-xs sm:text-sm shadow-lg border-2 border-white whitespace-nowrap flex items-center gap-1.5">
+          <span>A</span>
+          <span id="badge-text-a">物品</span>
+        </div>
+        <div id="badge-b" class="absolute hidden -translate-y-1/2 px-3 py-1.5 rounded-full bg-sky-600 text-white font-black text-xs sm:text-sm shadow-lg border-2 border-white whitespace-nowrap flex items-center gap-1.5">
+          <span>B</span>
+          <span id="badge-text-b">物品</span>
+        </div>
+      </div>
+
+      <!-- 頂部浮動標題與分數列 -->
+      <div class="pointer-events-none absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-10">
+        <div class="pointer-events-auto flex items-center gap-2.5 bg-white/92 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-md border-2 border-amber-200">
+          <span class="text-2xl">🖍️</span>
+          <div>
+            <h1 class="text-sm sm:text-base font-black text-amber-900 leading-tight">蠟筆量量看</h1>
+            <p class="text-[11px] font-bold text-amber-700">間接比較長度：用蠟筆數一數，誰比較長？</p>
+          </div>
+        </div>
+
+        <div class="pointer-events-auto flex items-center gap-2">
+          <div class="flex items-center gap-1.5 bg-white/92 backdrop-blur-md px-3 py-1.5 rounded-2xl shadow-md border-2 border-yellow-300 font-black text-amber-800 text-sm">
+            <span class="text-lg">⭐</span>
+            <span id="score-stars">0</span>
+            <span class="text-xs font-bold text-slate-500 ml-1">第 <span id="question-num">1</span> 題</span>
+          </div>
+          <button id="btn-sound" title="切換音效" class="btn-3d bg-white/92 backdrop-blur-md hover:bg-amber-50 p-2 rounded-2xl shadow-md border-2 border-amber-200 text-lg leading-none cursor-pointer">
+            🔊
+          </button>
+        </div>
+      </div>
+
+      <!-- 右下角簡潔操作提示 -->
+      <div class="pointer-events-none hidden sm:flex absolute bottom-3 right-3 bg-slate-900/65 backdrop-blur-sm text-white text-xs font-medium px-3 py-1.5 rounded-full items-center gap-2 z-10">
+        <span>👆 點空位放蠟筆</span>
+        <span class="opacity-50">|</span>
+        <span>點蠟筆可標記數字 1、2、3</span>
+      </div>
+    </div>
+
+    <!-- 右側 / 下方：教學引導與作答面板 -->
+    <aside class="w-full lg:w-[400px] xl:w-[430px] max-h-[52vh] lg:max-h-full bg-white/95 border-t-4 lg:border-t-0 lg:border-l-4 border-amber-200 shadow-2xl flex flex-col z-20">
+      <div class="flex-1 overflow-y-auto custom-scroll p-3.5 sm:p-4 space-y-3">
+
+        <!-- 任務提示 -->
+        <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-2.5 flex items-start gap-2">
+          <span class="text-lg mt-0.5">💡</span>
+          <p class="text-xs sm:text-sm font-bold text-amber-900 leading-relaxed">
+            兩樣物品起點沒有對齊喔！請放上蠟筆一根一根數一數，再比比看誰比較長！
+          </p>
+        </div>
+
+        <!-- 步驟 1：數一數 -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-black text-slate-800 flex items-center gap-1.5">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-indigo-500 text-white text-xs">1</span>
+              數一數：各是幾根蠟筆長？
+            </h2>
+            <button id="btn-fill-both" class="btn-3d bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] px-2.5 py-1 rounded-xl border-2 border-emerald-300 cursor-pointer shrink-0">
+              ⚡ 自動排滿蠟筆
+            </button>
+          </div>
+
+          <!-- 物品 A 控制卡（玫紅色系） -->
+          <div class="bg-rose-50/90 border-2 border-rose-200 rounded-2xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-rose-500 text-white text-xs font-black shrink-0">A</span>
+                <span id="label-name-a" class="font-black text-rose-900 text-sm truncate">物品 A</span>
+              </div>
+              <span class="text-xs font-bold text-rose-700 bg-white/85 px-2 py-0.5 rounded-full border border-rose-200 shrink-0">
+                已放 <span id="placed-count-a">0</span> 根
+              </span>
+            </div>
+
+            <div class="flex gap-1.5">
+              <button id="btn-add-a" class="btn-3d flex-1 bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs py-2 px-2.5 rounded-xl shadow-[0_3px_0_#be123c] cursor-pointer">
+                ＋ 放一根蠟筆
+              </button>
+              <button id="btn-clear-a" class="btn-3d bg-white hover:bg-slate-100 text-slate-600 font-bold text-xs py-2 px-2.5 rounded-xl border-2 border-slate-200 cursor-pointer" title="清除重放 A 的蠟筆">
+                ↺
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between bg-white rounded-xl p-1.5 border border-rose-200">
+              <span class="text-xs font-bold text-slate-600 pl-2">我數到有幾根？</span>
+              <div class="flex items-center gap-1.5">
+                <button data-target="a" data-delta="-1" class="count-btn btn-3d w-8 h-8 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-black text-lg flex items-center justify-center cursor-pointer">－</button>
+                <span id="guess-a" class="w-8 text-center font-black text-lg text-rose-600">0</span>
+                <button data-target="a" data-delta="1" class="count-btn btn-3d w-8 h-8 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 font-black text-lg flex items-center justify-center cursor-pointer">＋</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 物品 B 控制卡（天藍色系） -->
+          <div class="bg-sky-50/90 border-2 border-sky-200 rounded-2xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-sky-500 text-white text-xs font-black shrink-0">B</span>
+                <span id="label-name-b" class="font-black text-sky-900 text-sm truncate">物品 B</span>
+              </div>
+              <span class="text-xs font-bold text-sky-700 bg-white/85 px-2 py-0.5 rounded-full border border-sky-200 shrink-0">
+                已放 <span id="placed-count-b">0</span> 根
+              </span>
+            </div>
+
+            <div class="flex gap-1.5">
+              <button id="btn-add-b" class="btn-3d flex-1 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs py-2 px-2.5 rounded-xl shadow-[0_3px_0_#0369a1] cursor-pointer">
+                ＋ 放一根蠟筆
+              </button>
+              <button id="btn-clear-b" class="btn-3d bg-white hover:bg-slate-100 text-slate-600 font-bold text-xs py-2 px-2.5 rounded-xl border-2 border-slate-200 cursor-pointer" title="清除重放 B 的蠟筆">
+                ↺
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between bg-white rounded-xl p-1.5 border border-sky-200">
+              <span class="text-xs font-bold text-slate-600 pl-2">我數到有幾根？</span>
+              <div class="flex items-center gap-1.5">
+                <button data-target="b" data-delta="-1" class="count-btn btn-3d w-8 h-8 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 font-black text-lg flex items-center justify-center cursor-pointer">－</button>
+                <span id="guess-b" class="w-8 text-center font-black text-lg text-sky-600">0</span>
+                <button data-target="b" data-delta="1" class="count-btn btn-3d w-8 h-8 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 font-black text-lg flex items-center justify-center cursor-pointer">＋</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 核心功能：讓蠟筆站起來比高 -->
+          <button id="btn-stand-up" class="btn-3d w-full bg-indigo-500 hover:bg-indigo-600 text-white font-black text-sm py-2.5 px-3 rounded-2xl shadow-[0_4px_0_#3730a3] border-2 border-indigo-600 cursor-pointer flex items-center justify-center gap-2">
+            <span id="stand-up-icon">📊</span>
+            <span id="stand-up-text">讓蠟筆站起來比高！</span>
+          </button>
+        </div>
+
+        <!-- 步驟 2：比一比（三個選項一開始就呈現對應顏色） -->
+        <div class="space-y-2">
+          <h2 class="text-sm font-black text-slate-800 flex items-center gap-1.5">
+            <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500 text-white text-xs">2</span>
+            比一比：誰比較長？
+          </h2>
+          <div class="grid grid-cols-3 gap-2">
+            <button data-compare="a" id="opt-a" class="compare-btn btn-3d bg-rose-100 hover:bg-rose-200 text-rose-900 font-bold text-xs py-2.5 px-1.5 rounded-xl border-2 border-rose-400 shadow-[0_3px_0_#fb7185] cursor-pointer text-center leading-tight">
+              <span id="opt-name-a">A 物品</span><br /><span class="text-[11px] font-medium opacity-85">比較長</span>
+            </button>
+            <button data-compare="b" id="opt-b" class="compare-btn btn-3d bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold text-xs py-2.5 px-1.5 rounded-xl border-2 border-sky-400 shadow-[0_3px_0_#38bdf8] cursor-pointer text-center leading-tight">
+              <span id="opt-name-b">B 物品</span><br /><span class="text-[11px] font-medium opacity-85">比較長</span>
+            </button>
+            <button data-compare="equal" id="opt-equal" class="compare-btn btn-3d bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs py-2.5 px-1.5 rounded-xl border-2 border-amber-400 shadow-[0_3px_0_#fbbf24] cursor-pointer text-center leading-tight">
+              一樣長<br /><span class="text-[11px] font-medium opacity-85">A ＝ B</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 回饋訊息區 -->
+        <div id="feedback-box" class="hidden rounded-2xl p-3 text-sm font-bold leading-relaxed border-2 animate-pop">
+          <div id="feedback-text"></div>
+          <button id="btn-align" class="hidden mt-2.5 w-full btn-3d bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs py-2 px-3 rounded-xl shadow-[0_3px_0_#3730a3] cursor-pointer flex items-center justify-center gap-1.5">
+            <span>📏</span> 把兩個物品對齊起點驗證看看！
+          </button>
+        </div>
+
+      </div>
+
+      <!-- 底部固定按鈕列 -->
+      <div class="p-3 sm:p-3.5 bg-amber-50/90 border-t-2 border-amber-200 flex gap-2">
+        <button id="btn-reset-q" title="全部重置這題" class="btn-3d bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-3 py-3 rounded-2xl border-2 border-slate-300 shadow-[0_3px_0_#cbd5e1] cursor-pointer shrink-0">
+          ↺ 重置
+        </button>
+        <button id="btn-check" class="btn-3d flex-1 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-base py-3 rounded-2xl shadow-[0_4px_0_#047857] cursor-pointer">
+          ✅ 檢查答案
+        </button>
+        <button id="btn-next" class="hidden btn-3d flex-1 bg-amber-500 hover:bg-amber-600 text-white font-black text-base py-3 rounded-2xl shadow-[0_4px_0_#b45309] cursor-pointer">
+          下一題 ➜
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. Web Audio API 音效引擎（無外部音檔）
+     *************************************************************************/
+    const Sound = (() => {
+      let ctx = null;
+      let muted = false;
+
+      function ensureCtx() {
+        try {
+          if (!ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) ctx = new AudioCtx();
+          }
+          if (ctx && ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
+        } catch (err) {
+          // 忽略部分裝置的音訊權限錯誤
+        }
+      }
+
+      function playTone(freq, duration = 0.12, type = 'sine', gainPeak = 0.14, slideTo = null) {
+        if (muted) return;
+        ensureCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      return {
+        toggleMute: () => { muted = !muted; return muted; },
+        popCrayon: (idx) => {
+          const scale = [392, 440, 493.88, 523.25, 587.33, 659.25, 783.99, 880];
+          const f = scale[idx % scale.length];
+          playTone(f, 0.13, 'triangle', 0.16, f * 1.06);
+        },
+        tapMark: (num) => {
+          playTone(520 + (num % 8) * 55, 0.09, 'sine', 0.14);
+        },
+        click: () => playTone(600, 0.055, 'sine', 0.08),
+        correct: () => {
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((n, i) => setTimeout(() => playTone(n, 0.22, 'triangle', 0.16), i * 95));
+        },
+        wrong: () => {
+          playTone(300, 0.16, 'triangle', 0.13, 240);
+          setTimeout(() => playTone(240, 0.2, 'triangle', 0.13, 200), 120);
+        }
+      };
+    })();
+
+    /*************************************************************************
+     * 2. 遊戲常數與狀態
+     *************************************************************************/
+    const CRAYON_LEN = 1.55;
+    const ITEM_TYPES = [
+      { id: 'pencil',     name: '鉛筆',   emoji: '✏️' },
+      { id: 'eraser',     name: '橡皮擦', emoji: '🧼' },
+      { id: 'ruler',      name: '木頭尺', emoji: '📏' },
+      { id: 'toothbrush', name: '牙刷',   emoji: '🪥' },
+      { id: 'spoon',      name: '湯匙',   emoji: '🥄' },
+      { id: 'cookiebox',  name: '餅乾盒', emoji: '🍪' },
+      { id: 'battery',    name: '大電池', emoji: '🔋' },
+      { id: 'car',        name: '玩具車', emoji: '🚗' },
+      { id: 'blocks',     name: '小木塊', emoji: '🧱' }
+    ];
+
+    const state = {
+      questionNum: 1,
+      stars: 0,
+      solved: false,
+      aligned: false,
+      standingUp: false,
+      itemA: { type: null, len: 5, offsetX: -1.4, placed: 0, guess: 0 },
+      itemB: { type: null, len: 4, offsetX: 1.2,  placed: 0, guess: 0 },
+      compareChoice: null
+    };
+
+    /*************************************************************************
+     * 3. Three.js 場景、固定俯視攝影機、渲染器與燈光
+     *************************************************************************/
+    const container = document.getElementById('canvas-container');
+    const badgeAEl = document.getElementById('badge-a');
+    const badgeBEl = document.getElementById('badge-b');
+
+    function getViewportSize() {
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || Math.max(window.innerHeight * 0.5, 320);
+      return { w: Math.max(100, w), h: Math.max(100, h) };
+    }
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xefe7da); // 暖米色護眼背景，與所有物品有清楚對比
+
+    const initSize = getViewportSize();
+    const camera = new THREE.PerspectiveCamera(42, initSize.w / initSize.h, 0.1, 200);
+    const currentCamTarget = new THREE.Vector3(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(initSize.w, initSize.h);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // 明亮柔和且保留層次的燈光
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.58);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xfffaf0, 0xd8c3a5, 0.65);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff5e4, 0.9);
+    dirLight.position.set(10, 26, 12);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 70;
+    dirLight.shadow.camera.left = -22;
+    dirLight.shadow.camera.right = 22;
+    dirLight.shadow.camera.top = 18;
+    dirLight.shadow.camera.bottom = -18;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    let camAnim = null;
+
+    /*************************************************************************
+     * 4. 程序化紋理：溫和暖色木紋桌墊 + 文字/數字精靈標籤
+     *************************************************************************/
+    function createWoodMatTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const g = c.getContext('2d');
+      g.fillStyle = '#e5d8c5';
+      g.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 90; i++) {
+        const y = Math.random() * 512;
+        const h = 1 + Math.random() * 3.5;
+        g.fillStyle = i % 2 === 0 ? 'rgba(160,120,80,0.09)' : 'rgba(235,220,195,0.16)';
+        g.fillRect(0, y, 512, h);
+      }
+      g.strokeStyle = 'rgba(130, 90, 55, 0.08)';
+      g.lineWidth = 2;
+      for (let x = 0; x <= 512; x += 64) {
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 512); g.stroke();
+      }
+      for (let y = 0; y <= 512; y += 64) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(512, y); g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3.2, 1.8);
+      return tex;
+    }
+
+    function createTextSprite(text, bgColor = '#1e293b', textColor = '#ffffff', fontSize = 44, scale = 0.85) {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+      const metrics = ctx.measureText(text);
+      const padX = 28;
+      const padY = 18;
+      canvas.width = Math.max(128, Math.ceil(metrics.width + padX * 2));
+      canvas.height = Math.ceil(fontSize + padY * 2);
+
+      const r = canvas.height / 2;
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      ctx.moveTo(r, 0);
+      ctx.lineTo(canvas.width - r, 0);
+      ctx.quadraticCurveTo(canvas.width, 0, canvas.width, r);
+      ctx.lineTo(canvas.width, canvas.height - r);
+      ctx.quadraticCurveTo(canvas.width, canvas.height, canvas.width - r, canvas.height);
+      ctx.lineTo(r, canvas.height);
+      ctx.quadraticCurveTo(0, canvas.height, 0, canvas.height - r);
+      ctx.lineTo(0, r);
+      ctx.quadraticCurveTo(0, 0, r, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      const aspect = canvas.width / canvas.height;
+      sprite.scale.set(aspect * scale, scale, 1);
+      sprite.renderOrder = 20;
+      return sprite;
+    }
+
+    function createNumberBadge(num, bgHex = '#f59e0b') {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = bgHex;
+      g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.fill();
+      g.lineWidth = 10; g.strokeStyle = '#ffffff'; g.stroke();
+      g.fillStyle = '#ffffff';
+      g.font = '900 66px "Noto Sans TC", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(num), 64, 68);
+      const tex = new THREE.CanvasTexture(c);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      sprite.scale.set(0.72, 0.72, 1);
+      sprite.renderOrder = 25;
+      return sprite;
+    }
+
+    // 建立寬大木紋桌墊（避免邊緣露餡）
+    const deskMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(44, 0.8, 22),
+      new THREE.MeshStandardMaterial({ map: createWoodMatTexture(), roughness: 0.85, metalness: 0.0 })
+    );
+    deskMesh.position.set(0, -0.4, 0);
+    deskMesh.receiveShadow = true;
+    scene.add(deskMesh);
+
+    /*************************************************************************
+     * 5. 3D 物件群組容器
+     *************************************************************************/
+    const groupA = new THREE.Group();
+    const groupB = new THREE.Group();
+    groupA.position.set(0, 0, -2.55);
+    groupB.position.set(0, 0, 2.55);
+    scene.add(groupA, groupB);
+
+    const crayonContainers = { a: null, b: null };
+    let clickableCrayons = [];
+    let clickableSlots = [];
+
+    const towerVisualGroup = new THREE.Group();
+    towerVisualGroup.visible = false;
+    scene.add(towerVisualGroup);
+
+    const confettiGroup = new THREE.Group();
+    scene.add(confettiGroup);
+    let confettiParticles = [];
+
+    function clearGroup(grp) {
+      if (!grp) return;
+      while (grp.children.length > 0) {
+        grp.remove(grp.children[0]);
+      }
+    }
+
+    /*************************************************************************
+     * 6. 動態計算俯視鏡頭包圍盒（保證 A / B 物品與標籤絕對不會被切掉）
+     *************************************************************************/
+    function computeMeasurementFraming() {
+      const lenA = state.itemA.len * CRAYON_LEN;
+      const lenB = state.itemB.len * CRAYON_LEN;
+
+      // 取得世界座標下的起點與終點（包含對齊後的 group.position.x）
+      const startAX = (groupA.userData.startX || 0) + groupA.position.x;
+      const endAX = startAX + lenA;
+      const startBX = (groupB.userData.startX || 0) + groupB.position.x;
+      const endBX = startBX + lenB;
+
+      // 加上充裕的左側空間（給「A 物品名稱」/「B 物品名稱」標籤）與右側空間
+      const leftPad = 2.8;
+      const rightPad = 1.2;
+      const minX = Math.min(startAX, startBX) - leftPad;
+      const maxX = Math.max(endAX, endBX) + rightPad;
+
+      const centerX = (minX + maxX) / 2;
+      const totalWidth = Math.max(maxX - minX, 11.5);
+      // 上下包含兩排物品、底墊與頂部標題列的預留空間
+      const totalHeight = 11.4;
+
+      const fovRad = THREE.MathUtils.degToRad(camera.fov);
+      const aspect = Math.max(0.4, camera.aspect);
+
+      const distW = (totalWidth / 2) / (Math.tan(fovRad / 2) * aspect);
+      const distH = (totalHeight / 2) / Math.tan(fovRad / 2);
+      const camHeight = Math.max(distW, distH) * 1.12;
+
+      return {
+        pos: new THREE.Vector3(centerX, camHeight, 0.9),
+        target: new THREE.Vector3(centerX, 0, -0.15)
+      };
+    }
+
+    function applyMeasurementCamera(immediate = true) {
+      const frame = computeMeasurementFraming();
+      if (immediate) {
+        camAnim = null;
+        camera.position.copy(frame.pos);
+        currentCamTarget.copy(frame.target);
+        camera.lookAt(currentCamTarget);
+      } else {
+        camAnim = {
+          startPos: camera.position.clone(),
+          endPos: frame.pos,
+          startTarget: currentCamTarget.clone(),
+          endTarget: frame.target,
+          t: 0
+        };
+      }
+    }
+
+    function handleResize() {
+      const sz = getViewportSize();
+      camera.aspect = sz.w / sz.h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(sz.w, sz.h);
+      if (state.standingUp) {
+        focusTowerCamera(true);
+      } else {
+        applyMeasurementCamera(true);
+      }
+      updateFloatingLabels();
+    }
+    window.addEventListener('resize', handleResize);
+
+    /*************************************************************************
+     * 7. 更新浮動 HTML 標籤位置（強制夾在畫面可視範圍內，絕不切左邊）
+     *************************************************************************/
+    const tempVec = new THREE.Vector3();
+    function positionBadge(el, worldX, worldY, worldZ, containerW, containerH) {
+      if (!el || state.standingUp) {
+        if (el) el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden');
+      tempVec.set(worldX, worldY, worldZ);
+      tempVec.project(camera);
+
+      const screenX = (tempVec.x * 0.5 + 0.5) * containerW;
+      const screenY = (-tempVec.y * 0.5 + 0.5) * containerH;
+      const labelW = el.offsetWidth || 100;
+      const labelH = el.offsetHeight || 34;
+
+      // 將標籤右側貼齊虛線起點左邊一點，並強制 clamp 在畫面安全邊距內
+      const desiredLeft = screenX - labelW - 10;
+      const clampedLeft = Math.max(12, Math.min(containerW - labelW - 12, desiredLeft));
+      const clampedTop = Math.max(76, Math.min(containerH - labelH / 2 - 12, screenY));
+
+      el.style.left = `${Math.round(clampedLeft)}px`;
+      el.style.top = `${Math.round(clampedTop)}px`;
+    }
+
+    function updateFloatingLabels() {
+      const sz = getViewportSize();
+      if (state.standingUp) {
+        badgeAEl.classList.add('hidden');
+        badgeBEl.classList.add('hidden');
+        return;
+      }
+      const startAX = (groupA.userData.startX || 0) + groupA.position.x;
+      const startBX = (groupB.userData.startX || 0) + groupB.position.x;
+      positionBadge(badgeAEl, startAX, 0.35, groupA.position.z - 0.1, sz.w, sz.h);
+      positionBadge(badgeBEl, startBX, 0.35, groupB.position.z - 0.1, sz.w, sz.h);
+    }
+
+    /*************************************************************************
+     * 8. 建立 9 種高對比日常 3D 物品（完全不使用白色材質）
+     *************************************************************************/
+    function buildItemMesh(typeId, targetLen) {
+      const g = new THREE.Group();
+      const shadow = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
+
+      if (typeId === 'pencil') {
+        // 鉛筆：金黃筆身 #EAB308、珊瑚粉橡皮擦 #F472B6、鋼灰金屬環 #64748B、暖褐木錐 #C88D4C、深石墨筆芯 #1E293B
+        const tipLen = Math.min(0.8, targetLen * 0.22);
+        const eraserLen = 0.42;
+        const bodyLen = Math.max(0.5, targetLen - tipLen - eraserLen);
+        const body = shadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.28, bodyLen, 6),
+          new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42 })
+        ));
+        body.rotation.z = Math.PI / 2;
+        body.position.set(eraserLen + bodyLen / 2, 0.28, 0);
+        const ferrule = shadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.29, 0.29, 0.2, 16),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.35 })
+        ));
+        ferrule.rotation.z = Math.PI / 2;
+        ferrule.position.set(eraserLen, 0.28, 0);
+        const eraser = shadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.27, 0.27, eraserLen, 16),
+          new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.78 })
+        ));
+        eraser.rotation.z = Math.PI / 2;
+        eraser.position.set(eraserLen / 2, 0.28, 0);
+        const cone = shadow(new THREE.Mesh(
+          new THREE.ConeGeometry(0.28, tipLen, 16),
+          new THREE.MeshStandardMaterial({ color: 0xc88d4c, roughness: 0.72 })
+        ));
+        cone.rotation.z = -Math.PI / 2;
+        cone.position.set(eraserLen + bodyLen + tipLen / 2, 0.28, 0);
+        const lead = shadow(new THREE.Mesh(
+          new THREE.ConeGeometry(0.09, tipLen * 0.34, 12),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b })
+        ));
+        lead.rotation.z = -Math.PI / 2;
+        lead.position.set(targetLen - tipLen * 0.17, 0.28, 0);
+        g.add(body, ferrule, eraser, cone, lead);
+      } else if (typeId === 'eraser') {
+        // 橡皮擦：珊瑚橘粉橡皮 #FB7185、青綠紙套 #0D9488、金黃飾條 #FBBF24
+        const rubberLen = targetLen * 0.44;
+        const sleeveLen = targetLen - rubberLen;
+        const rubber = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(rubberLen, 0.44, 0.86),
+          new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.72 })
+        ));
+        rubber.position.set(rubberLen / 2, 0.22, 0);
+        const sleeve = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(sleeveLen, 0.47, 0.91),
+          new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.52 })
+        ));
+        sleeve.position.set(rubberLen + sleeveLen / 2, 0.235, 0);
+        const stripe = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(sleeveLen * 0.25, 0.49, 0.93),
+          new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.45 })
+        ));
+        stripe.position.set(rubberLen + sleeveLen * 0.28, 0.245, 0);
+        g.add(rubber, sleeve, stripe);
+      } else if (typeId === 'ruler') {
+        // 木頭尺：濃郁蜂蜜橡木 #C98434、深濃縮咖啡刻度線 #3B210A
+        const board = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen, 0.22, 0.86),
+          new THREE.MeshStandardMaterial({ color: 0xc98434, roughness: 0.62 })
+        ));
+        board.position.set(targetLen / 2, 0.11, 0);
+        g.add(board);
+        const tickCount = Math.floor(targetLen * 2);
+        for (let i = 1; i < tickCount; i++) {
+          const tick = new THREE.Mesh(
+            new THREE.BoxGeometry(0.055, 0.03, i % 2 === 0 ? 0.38 : 0.24),
+            new THREE.MeshBasicMaterial({ color: 0x3b210a })
+          );
+          tick.position.set(i * 0.5, 0.23, 0.22);
+          g.add(tick);
+        }
+      } else if (typeId === 'toothbrush') {
+        // 牙刷：翠綠握柄 #059669、薄荷綠防滑條 #34D399、柔和天藍刷毛 #60A5FA（絕無白色刷毛）
+        const handle = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen, 0.22, 0.38),
+          new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.4 })
+        ));
+        handle.position.set(targetLen / 2, 0.11, 0);
+        const grip = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen * 0.42, 0.25, 0.22),
+          new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.5 })
+        ));
+        grip.position.set(targetLen * 0.28, 0.125, 0);
+        const headLen = Math.min(1.15, targetLen * 0.32);
+        const head = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(headLen, 0.16, 0.44),
+          new THREE.MeshStandardMaterial({ color: 0x047857, roughness: 0.45 })
+        ));
+        head.position.set(targetLen - headLen / 2, 0.22, 0);
+        const bristles = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(headLen * 0.88, 0.28, 0.36),
+          new THREE.MeshStandardMaterial({ color: 0x60a5fa, roughness: 0.65 })
+        ));
+        bristles.position.set(targetLen - headLen / 2, 0.42, 0);
+        g.add(handle, grip, head, bristles);
+      } else if (typeId === 'spoon') {
+        // 湯匙：中霧鋼灰 #64748B、深石板灰內杓 #475569
+        const bowlLen = Math.min(1.25, targetLen * 0.3);
+        const stemLen = targetLen - bowlLen;
+        const stem = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(stemLen, 0.16, 0.26),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.35 })
+        ));
+        stem.position.set(stemLen / 2, 0.16, 0);
+        const bowl = shadow(new THREE.Mesh(
+          new THREE.SphereGeometry(bowlLen / 2, 20, 12),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.35 })
+        ));
+        bowl.scale.set(1, 0.32, 0.72);
+        bowl.position.set(stemLen + bowlLen / 2, 0.18, 0);
+        const innerBowl = shadow(new THREE.Mesh(
+          new THREE.SphereGeometry(bowlLen * 0.38, 16, 10),
+          new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.45, roughness: 0.45 })
+        ));
+        innerBowl.scale.set(1, 0.2, 0.66);
+        innerBowl.position.set(stemLen + bowlLen / 2, 0.29, 0);
+        g.add(stem, bowl, innerBowl);
+      } else if (typeId === 'cookiebox') {
+        // 餅乾盒：焦糖橘盒身 #D97706、深可可條紋 #78350F
+        const box = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen, 0.56, 0.92),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.55 })
+        ));
+        box.position.set(targetLen / 2, 0.28, 0);
+        const stripe = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen * 0.88, 0.59, 0.42),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.6 })
+        ));
+        stripe.position.set(targetLen / 2, 0.28, 0);
+        g.add(box, stripe);
+      } else if (typeId === 'battery') {
+        // 大電池：深炭海軍藍 #1E293B、琥珀金環 #F59E0B、鋼灰正極蓋 #64748B
+        const capLen = 0.26;
+        const bodyLen = targetLen - capLen;
+        const body = shadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.36, 0.36, bodyLen, 20),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 })
+        ));
+        body.rotation.z = Math.PI / 2;
+        body.position.set(bodyLen / 2, 0.36, 0);
+        const band = shadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.37, 0.37, bodyLen * 0.38, 20),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })
+        ));
+        band.rotation.z = Math.PI / 2;
+        band.position.set(bodyLen * 0.72, 0.36, 0);
+        const cap = shadow(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.17, 0.17, capLen, 16),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.65, roughness: 0.3 })
+        ));
+        cap.rotation.z = Math.PI / 2;
+        cap.position.set(bodyLen + capLen / 2, 0.36, 0);
+        g.add(body, band, cap);
+      } else if (typeId === 'car') {
+        // 玩具車：鮮豔赤橘車身 #EA580C、深天藍車窗 #38BDF8、深炭輪胎 #1E293B
+        const base = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen, 0.38, 0.88),
+          new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.38 })
+        ));
+        base.position.set(targetLen / 2, 0.32, 0);
+        const cabin = shadow(new THREE.Mesh(
+          new THREE.BoxGeometry(targetLen * 0.55, 0.34, 0.76),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25 })
+        ));
+        cabin.position.set(targetLen * 0.45, 0.66, 0);
+        const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.18, 16);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+        [targetLen * 0.22, targetLen * 0.78].forEach(wx => {
+          [-0.42, 0.42].forEach(wz => {
+            const w = shadow(new THREE.Mesh(wheelGeo, wheelMat));
+            w.rotation.x = Math.PI / 2;
+            w.position.set(wx, 0.22, wz);
+            g.add(w);
+          });
+        });
+        g.add(base, cabin);
+      } else {
+        // 小木塊：鮮紫 #7C3AED 與薰衣草紫 #A78BFA 交錯
+        const n = Math.max(2, Math.round(targetLen / CRAYON_LEN));
+        const unit = targetLen / n;
+        const colors = [0x7c3aed, 0xa78bfa];
+        for (let i = 0; i < n; i++) {
+          const blk = shadow(new THREE.Mesh(
+            new THREE.BoxGeometry(unit - 0.05, 0.56, 0.8),
+            new THREE.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.5 })
+          ));
+          blk.position.set(i * unit + unit / 2, 0.28, 0);
+          g.add(blk);
+        }
+      }
+      return g;
+    }
+
+    /*************************************************************************
+     * 9. 建立簡潔鮮明 3D 蠟筆模型（A 玫紅 #F43F5E/#BE123C、B 天藍 #0EA5E9/#0369A1）
+     *************************************************************************/
+    function buildCrayonMesh(side, slotIndex) {
+      const group = new THREE.Group();
+      const bodyHex = side === 'a' ? 0xf43f5e : 0x0ea5e9;
+      const tipHex = side === 'a' ? 0xbe123c : 0x0369a1;
+
+      const tipLen = 0.36;
+      const bodyLen = CRAYON_LEN - tipLen;
+      const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.38, metalness: 0.04 });
+      const tipMat = new THREE.MeshStandardMaterial({ color: tipHex, roughness: 0.35, metalness: 0.05 });
+
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, bodyLen, 16), bodyMat);
+      body.rotation.z = Math.PI / 2;
+      body.position.set(bodyLen / 2, 0.24, 0);
+      body.castShadow = true; body.receiveShadow = true;
+
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.24, tipLen, 16), tipMat);
+      tip.rotation.z = -Math.PI / 2;
+      tip.position.set(bodyLen + tipLen / 2, 0.24, 0);
+      tip.castShadow = true;
+
+      const hitBox = new THREE.Mesh(
+        new THREE.BoxGeometry(CRAYON_LEN, 0.95, 0.95),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitBox.position.set(CRAYON_LEN / 2, 0.35, 0);
+      hitBox.userData = { isCrayon: true, crayonGroup: group };
+
+      group.add(body, tip, hitBox);
+      group.userData = {
+        side,
+        slotIndex,
+        bodyMat,
+        marked: false,
+        markBadge: null,
+        hitBox,
+        targetY: 0,
+        bounceT: 0
+      };
+      return group;
+    }
+
+    /*************************************************************************
+     * 10. 建立物品 A / B 區域（淡色底墊、虛線起點線、物品、蠟筆放置格）
+     *************************************************************************/
+    function populateSide(side, itemData, group, matColor, lineHex) {
+      clearGroup(group);
+      const totalLen = itemData.len * CRAYON_LEN;
+      const startX = -totalLen / 2 + itemData.offsetX;
+
+      group.userData.startX = startX;
+      group.userData.totalLen = totalLen;
+
+      // 淡色底墊（柔和區分 A 區與 B 區）
+      const mat = new THREE.Mesh(
+        new THREE.BoxGeometry(totalLen + 1.0, 0.06, 2.55),
+        new THREE.MeshStandardMaterial({ color: matColor, roughness: 0.92 })
+      );
+      mat.position.set(startX + totalLen / 2, 0.03, 0.22);
+      mat.receiveShadow = true;
+      group.add(mat);
+
+      // 清楚的起點虛線
+      const startLinePts = [
+        new THREE.Vector3(startX, 0.1, -1.05),
+        new THREE.Vector3(startX, 0.1, 1.48)
+      ];
+      const startLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(startLinePts),
+        new THREE.LineDashedMaterial({ color: lineHex, dashSize: 0.22, gapSize: 0.14 })
+      );
+      startLine.computeLineDistances();
+      group.add(startLine);
+
+      // 3D 物品本體
+      const itemMesh = buildItemMesh(itemData.type.id, totalLen);
+      itemMesh.position.set(startX, 0.06, -0.45);
+      group.add(itemMesh);
+
+      // 蠟筆放置槽
+      const slotZ = 0.78;
+      for (let i = 0; i < itemData.len; i++) {
+        const slotMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(CRAYON_LEN - 0.1, 0.62),
+          new THREE.MeshBasicMaterial({
+            color: side === 'a' ? 0xfda4af : 0x7dd3fc,
+            transparent: true,
+            opacity: 0.55
+          })
+        );
+        slotMesh.rotation.x = -Math.PI / 2;
+        slotMesh.position.set(startX + i * CRAYON_LEN + CRAYON_LEN / 2, 0.07, slotZ);
+        slotMesh.userData = { isSlot: true, side };
+        group.add(slotMesh);
+        clickableSlots.push(slotMesh);
+      }
+
+      // 蠟筆容器
+      const cContainer = new THREE.Group();
+      cContainer.position.set(startX, 0.06, slotZ);
+      group.add(cContainer);
+      crayonContainers[side] = cContainer;
+    }
+
+    function placeOneCrayon(side, silent = false) {
+      if (state.standingUp) toggleStandUp(false);
+      const s = side === 'a' ? state.itemA : state.itemB;
+      if (s.placed >= s.len) return false;
+      const idx = s.placed;
+      const crayon = buildCrayonMesh(side, idx);
+      crayon.position.set(idx * CRAYON_LEN, 1.35, 0);
+      crayon.userData.targetY = 0;
+      crayonContainers[side].add(crayon);
+      clickableCrayons.push(crayon.userData.hitBox);
+      s.placed++;
+      updateSideUI(side);
+      if (!silent) Sound.popCrayon(idx);
+      return true;
+    }
+
+    function fillBothSides() {
+      if (state.standingUp) toggleStandUp(false);
+      ['a', 'b'].forEach(side => {
+        const s = side === 'a' ? state.itemA : state.itemB;
+        while (s.placed < s.len) {
+          placeOneCrayon(side, true);
+        }
+      });
+      Sound.popCrayon(4);
+    }
+
+    function clearCrayons(side) {
+      if (state.standingUp) toggleStandUp(false);
+      const s = side === 'a' ? state.itemA : state.itemB;
+      s.placed = 0;
+      clearGroup(crayonContainers[side]);
+      clickableCrayons = clickableCrayons.filter(hb => hb.userData.crayonGroup.userData.side !== side);
+      updateSideUI(side);
+      Sound.click();
+    }
+
+    function updateSideUI(side) {
+      const s = side === 'a' ? state.itemA : state.itemB;
+      document.getElementById(`placed-count-${side}`).textContent = s.placed;
+      document.getElementById(`btn-add-${side}`).disabled = s.placed >= s.len;
+    }
+
+    /*************************************************************************
+     * 11. 核心功能：讓蠟筆站起來比高 + 自動縮放對焦攝影機
+     *************************************************************************/
+    const standAnim = { active: false, t: 0 };
+
+    function rebuildTowerVisuals() {
+      clearGroup(towerVisualGroup);
+      const countA = state.itemA.placed;
+      const countB = state.itemB.placed;
+      const heightA = countA * CRAYON_LEN;
+      const heightB = countB * CRAYON_LEN;
+      const maxH = Math.max(heightA, heightB, CRAYON_LEN);
+
+      if (countA > 0) {
+        const badgeA = createTextSprite(`A：${countA} 根`, '#e11d48', '#ffffff', 46, 0.92);
+        badgeA.position.set(-2.6, heightA + 0.85, 0);
+        towerVisualGroup.add(badgeA);
+      }
+      if (countB > 0) {
+        const badgeB = createTextSprite(`B：${countB} 根`, '#0284c7', '#ffffff', 46, 0.92);
+        badgeB.position.set(2.6, heightB + 0.85, 0);
+        towerVisualGroup.add(badgeB);
+      }
+
+      // 最高點水平參考虛線
+      const linePts = [
+        new THREE.Vector3(-4.8, maxH + 0.05, 0),
+        new THREE.Vector3(4.8, maxH + 0.05, 0)
+      ];
+      const refLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(linePts),
+        new THREE.LineDashedMaterial({ color: 0xf59e0b, dashSize: 0.28, gapSize: 0.16 })
+      );
+      refLine.computeLineDistances();
+      towerVisualGroup.add(refLine);
+    }
+
+    function focusTowerCamera(immediate = false) {
+      const maxCount = Math.max(state.itemA.placed, state.itemB.placed, 1);
+      const towerRawHeight = maxCount * CRAYON_LEN;
+      const totalFitHeight = towerRawHeight + 2.8;
+      const totalFitWidth = 11.4;
+
+      const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+      const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * camera.aspect);
+
+      const distV = (totalFitHeight / 2) / (Math.tan(vFovRad / 2) * 0.74);
+      const distH = (totalFitWidth / 2) / (Math.tan(hFovRad / 2) * 0.84);
+      const optimalDist = Math.max(distV, distH, 10.5);
+
+      const targetY = towerRawHeight * 0.5 + 0.35;
+      const endTarget = new THREE.Vector3(0, targetY, 0);
+      const endPos = new THREE.Vector3(0, targetY + Math.max(0.8, optimalDist * 0.06), optimalDist);
+
+      if (immediate) {
+        camAnim = null;
+        camera.position.copy(endPos);
+        currentCamTarget.copy(endTarget);
+        camera.lookAt(currentCamTarget);
+      } else {
+        camAnim = {
+          startPos: camera.position.clone(),
+          endPos,
+          startTarget: currentCamTarget.clone(),
+          endTarget,
+          t: 0
+        };
+      }
+    }
+
+    function toggleStandUp(forceState = null) {
+      const next = forceState !== null ? forceState : !state.standingUp;
+
+      // 若任一排還沒排滿，自動補齊後再站起來比高
+      if (next && (state.itemA.placed < state.itemA.len || state.itemB.placed < state.itemB.len)) {
+        ['a', 'b'].forEach(side => {
+          const s = side === 'a' ? state.itemA : state.itemB;
+          while (s.placed < s.len) {
+            placeOneCrayon(side, true);
+          }
+        });
+      }
+
+      state.standingUp = next;
+      const btnText = document.getElementById('stand-up-text');
+      const btnIcon = document.getElementById('stand-up-icon');
+      const btn = document.getElementById('btn-stand-up');
+
+      if (next) {
+        btnText.textContent = '讓蠟筆躺回桌子上';
+        btnIcon.textContent = '↩️';
+        btn.classList.remove('bg-indigo-500', 'hover:bg-indigo-600', 'shadow-[0_4px_0_#3730a3]', 'border-indigo-600');
+        btn.classList.add('bg-amber-500', 'hover:bg-amber-600', 'shadow-[0_4px_0_#b45309]', 'border-amber-600');
+        rebuildTowerVisuals();
+        towerVisualGroup.visible = true;
+        focusTowerCamera(false);
+      } else {
+        btnText.textContent = '讓蠟筆站起來比高！';
+        btnIcon.textContent = '📊';
+        btn.classList.remove('bg-amber-500', 'hover:bg-amber-600', 'shadow-[0_4px_0_#b45309]', 'border-amber-600');
+        btn.classList.add('bg-indigo-500', 'hover:bg-indigo-600', 'shadow-[0_4px_0_#3730a3]', 'border-indigo-600');
+        towerVisualGroup.visible = false;
+        applyMeasurementCamera(false);
+      }
+
+      ['a', 'b'].forEach(side => {
+        const containerGrp = crayonContainers[side];
+        const targetWorldX = side === 'a' ? -2.6 : 2.6;
+        const parentWorldPos = new THREE.Vector3();
+        containerGrp.getWorldPosition(parentWorldPos);
+
+        containerGrp.children.forEach((crayon, idx) => {
+          crayon.userData.animStartPos = crayon.position.clone();
+          crayon.userData.animStartRotZ = crayon.rotation.z;
+          if (next) {
+            crayon.userData.animEndPos = new THREE.Vector3(
+              targetWorldX - parentWorldPos.x,
+              idx * CRAYON_LEN,
+              0 - parentWorldPos.z
+            );
+            crayon.userData.animEndRotZ = Math.PI / 2;
+          } else {
+            crayon.userData.animEndPos = new THREE.Vector3(idx * CRAYON_LEN, 0, 0);
+            crayon.userData.animEndRotZ = 0;
+          }
+        });
+      });
+
+      standAnim.active = true;
+      standAnim.t = 0;
+      Sound.click();
+    }
+
+    /*************************************************************************
+     * 12. 起點對齊驗證動畫 + 慶祝彩帶
+     *************************************************************************/
+    let alignAnim = null;
+    function triggerAlignItems() {
+      const targetStart = -6.2;
+      alignAnim = {
+        startAX: groupA.position.x,
+        endAX: targetStart - groupA.userData.startX,
+        startBX: groupB.position.x,
+        endBX: targetStart - groupB.userData.startX,
+        t: 0
+      };
+      state.aligned = true;
+      Sound.click();
+      // 先用對齊後的邊界計算最佳鏡頭
+      setTimeout(() => applyMeasurementCamera(false), 120);
+    }
+
+    function spawnConfetti() {
+      const colors = [0xf43f5e, 0xfacc15, 0x38bdf8, 0x34d399, 0xa78bfa, 0xfb923c];
+      for (let i = 0; i < 42; i++) {
+        const p = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.08, 0.22),
+          new THREE.MeshBasicMaterial({ color: colors[i % colors.length] })
+        );
+        p.position.set(currentCamTarget.x + (Math.random() - 0.5) * 10, 4.5 + Math.random() * 2.5, (Math.random() - 0.5) * 5);
+        p.userData = {
+          vx: (Math.random() - 0.5) * 0.08,
+          vy: -0.05 - Math.random() * 0.05,
+          vrx: (Math.random() - 0.5) * 0.2,
+          vry: (Math.random() - 0.5) * 0.2
+        };
+        confettiGroup.add(p);
+        confettiParticles.push(p);
+      }
+    }
+
+    /*************************************************************************
+     * 13. 按鈕樣式與出題重置
+     *************************************************************************/
+    function resetCompareButtonsStyle() {
+      document.querySelectorAll('.compare-btn').forEach(btn => {
+        const c = btn.dataset.compare;
+        btn.classList.remove(
+          'bg-rose-500', 'bg-sky-500', 'bg-amber-500',
+          'text-white', 'border-rose-600', 'border-sky-600', 'border-amber-600',
+          'ring-4', 'ring-rose-300', 'ring-sky-300', 'ring-amber-300'
+        );
+        if (c === 'a') {
+          btn.classList.add('bg-rose-100', 'hover:bg-rose-200', 'text-rose-900', 'border-rose-400');
+        } else if (c === 'b') {
+          btn.classList.add('bg-sky-100', 'hover:bg-sky-200', 'text-sky-900', 'border-sky-400');
+        } else {
+          btn.classList.add('bg-amber-100', 'hover:bg-amber-200', 'text-amber-900', 'border-amber-400');
+        }
+      });
+    }
+
+    function generateQuestion(keepItems = false) {
+      if (state.standingUp) {
+        state.standingUp = false;
+        towerVisualGroup.visible = false;
+        document.getElementById('stand-up-text').textContent = '讓蠟筆站起來比高！';
+        document.getElementById('stand-up-icon').textContent = '📊';
+        const btn = document.getElementById('btn-stand-up');
+        btn.classList.remove('bg-amber-500', 'hover:bg-amber-600', 'shadow-[0_4px_0_#b45309]', 'border-amber-600');
+        btn.classList.add('bg-indigo-500', 'hover:bg-indigo-600', 'shadow-[0_4px_0_#3730a3]', 'border-indigo-600');
+      }
+
+      state.solved = false;
+      state.aligned = false;
+      state.compareChoice = null;
+
+      if (!keepItems) {
+        const shuffled = [...ITEM_TYPES].sort(() => Math.random() - 0.5);
+        state.itemA.type = shuffled[0];
+        state.itemB.type = shuffled[1];
+
+        const lenA = 2 + Math.floor(Math.random() * 8); // 2 ~ 9 根
+        let lenB;
+        if (Math.random() < 0.22) {
+          lenB = lenA;
+        } else {
+          do { lenB = 2 + Math.floor(Math.random() * 8); } while (lenB === lenA);
+        }
+        state.itemA.len = lenA;
+        state.itemB.len = lenB;
+
+        const offA = (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 1.1);
+        const offB = -offA * (0.75 + Math.random() * 0.45);
+        state.itemA.offsetX = offA;
+        state.itemB.offsetX = offB;
+      }
+
+      state.itemA.placed = 0;
+      state.itemB.placed = 0;
+      state.itemA.guess = 0;
+      state.itemB.guess = 0;
+
+      clickableCrayons = [];
+      clickableSlots = [];
+      groupA.position.x = 0;
+      groupB.position.x = 0;
+
+      populateSide('a', state.itemA, groupA, 0xf6dce0, 0xe11d48);
+      populateSide('b', state.itemB, groupB, 0xd8eaf6, 0x0284c7);
+
+      document.getElementById('question-num').textContent = state.questionNum;
+      document.getElementById('label-name-a').textContent = `${state.itemA.type.emoji} ${state.itemA.type.name}`;
+      document.getElementById('label-name-b').textContent = `${state.itemB.type.emoji} ${state.itemB.type.name}`;
+      document.getElementById('badge-text-a').textContent = state.itemA.type.name;
+      document.getElementById('badge-text-b').textContent = state.itemB.type.name;
+      document.getElementById('opt-name-a').textContent = `A ${state.itemA.type.name}`;
+      document.getElementById('opt-name-b').textContent = `B ${state.itemB.type.name}`;
+      document.getElementById('guess-a').textContent = '0';
+      document.getElementById('guess-b').textContent = '0';
+      updateSideUI('a');
+      updateSideUI('b');
+
+      resetCompareButtonsStyle();
+      document.getElementById('feedback-box').classList.add('hidden');
+      document.getElementById('btn-align').classList.add('hidden');
+      document.getElementById('btn-check').classList.remove('hidden');
+      document.getElementById('btn-next').classList.add('hidden');
+
+      applyMeasurementCamera(true);
+      updateFloatingLabels();
+    }
+
+    /*************************************************************************
+     * 14. 互動射線偵測：點擊蠟筆點數 / 點擊空位放蠟筆
+     *************************************************************************/
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      downPos.x = e.clientX;
+      downPos.y = e.clientY;
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 10) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const hitsCrayon = raycaster.intersectObjects(clickableCrayons, false);
+      if (hitsCrayon.length > 0) {
+        toggleCrayonMark(hitsCrayon[0].object.userData.crayonGroup);
+        return;
+      }
+
+      const hitsSlot = raycaster.intersectObjects(clickableSlots, false);
+      if (hitsSlot.length > 0) {
+        placeOneCrayon(hitsSlot[0].object.userData.side);
+      }
+    });
+
+    function toggleCrayonMark(crayon) {
+      const isMarked = !crayon.userData.marked;
+      crayon.userData.marked = isMarked;
+      const mat = crayon.userData.bodyMat;
+      if (isMarked) {
+        mat.emissive.setHex(0xfacc15);
+        mat.emissiveIntensity = 0.42;
+        crayon.userData.bounceT = 1.0;
+        const badgeHex = crayon.userData.side === 'a' ? '#e11d48' : '#0284c7';
+        const badge = createNumberBadge(crayon.userData.slotIndex + 1, badgeHex);
+        badge.position.set(CRAYON_LEN / 2, 0.98, 0);
+        crayon.add(badge);
+        crayon.userData.markBadge = badge;
+        Sound.tapMark(crayon.userData.slotIndex + 1);
+      } else {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+        if (crayon.userData.markBadge) {
+          crayon.remove(crayon.userData.markBadge);
+          crayon.userData.markBadge = null;
+        }
+        Sound.click();
+      }
+    }
+
+    /*************************************************************************
+     * 15. UI 事件綁定
+     *************************************************************************/
+    document.getElementById('btn-add-a').addEventListener('click', () => placeOneCrayon('a'));
+    document.getElementById('btn-add-b').addEventListener('click', () => placeOneCrayon('b'));
+    document.getElementById('btn-fill-both').addEventListener('click', fillBothSides);
+    document.getElementById('btn-clear-a').addEventListener('click', () => clearCrayons('a'));
+    document.getElementById('btn-clear-b').addEventListener('click', () => clearCrayons('b'));
+    document.getElementById('btn-stand-up').addEventListener('click', () => toggleStandUp());
+    document.getElementById('btn-reset-q').addEventListener('click', () => {
+      Sound.click();
+      generateQuestion(true);
+    });
+
+    document.querySelectorAll('.count-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.target;
+        const delta = parseInt(btn.dataset.delta, 10);
+        const s = target === 'a' ? state.itemA : state.itemB;
+        s.guess = Math.max(0, Math.min(10, s.guess + delta));
+        document.getElementById(`guess-${target}`).textContent = s.guess;
+        Sound.click();
+      });
+    });
+
+    document.querySelectorAll('.compare-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.compare;
+        state.compareChoice = choice;
+        resetCompareButtonsStyle();
+        if (choice === 'a') {
+          btn.classList.remove('bg-rose-100', 'hover:bg-rose-200', 'text-rose-900', 'border-rose-400');
+          btn.classList.add('bg-rose-500', 'text-white', 'border-rose-600', 'ring-4', 'ring-rose-300');
+        } else if (choice === 'b') {
+          btn.classList.remove('bg-sky-100', 'hover:bg-sky-200', 'text-sky-900', 'border-sky-400');
+          btn.classList.add('bg-sky-500', 'text-white', 'border-sky-600', 'ring-4', 'ring-sky-300');
+        } else {
+          btn.classList.remove('bg-amber-100', 'hover:bg-amber-200', 'text-amber-900', 'border-amber-400');
+          btn.classList.add('bg-amber-500', 'text-white', 'border-amber-600', 'ring-4', 'ring-amber-300');
+        }
+        Sound.click();
+      });
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', (e) => {
+      const m = Sound.toggleMute();
+      e.currentTarget.textContent = m ? '🔇' : '🔊';
+    });
+
+    document.getElementById('btn-align').addEventListener('click', triggerAlignItems);
+
+    document.getElementById('btn-check').addEventListener('click', () => {
+      const fb = document.getElementById('feedback-box');
+      const ft = document.getElementById('feedback-text');
+      const alignBtn = document.getElementById('btn-align');
+
+      const realA = state.itemA.len;
+      const realB = state.itemB.len;
+      const realCompare = realA > realB ? 'a' : (realB > realA ? 'b' : 'equal');
+      const nameA = state.itemA.type.name;
+      const nameB = state.itemB.type.name;
+
+      const okA = state.itemA.guess === realA;
+      const okB = state.itemB.guess === realB;
+      const okCompare = state.compareChoice === realCompare;
+
+      fb.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-300', 'text-emerald-900', 'bg-amber-50', 'border-amber-300', 'text-amber-900');
+
+      if (!state.compareChoice) {
+        fb.classList.add('bg-amber-50', 'border-amber-300', 'text-amber-900');
+        ft.textContent = '小提醒：請先在第 2 步選擇「誰比較長」喔！';
+        Sound.wrong();
+        return;
+      }
+
+      if (okA && okB && okCompare) {
+        state.solved = true;
+        state.stars++;
+        document.getElementById('score-stars').textContent = state.stars;
+        const resultText = realCompare === 'equal'
+          ? '兩樣一樣長！'
+          : `所以「${realCompare === 'a' ? nameA : nameB}」比較長！`;
+        fb.classList.add('bg-emerald-50', 'border-emerald-300', 'text-emerald-900');
+        ft.textContent = `🎉 答對了！${nameA} 有 ${realA} 根蠟筆長，${nameB} 有 ${realB} 根蠟筆長，${resultText}`;
+        alignBtn.classList.remove('hidden');
+        document.getElementById('btn-check').classList.add('hidden');
+        document.getElementById('btn-next').classList.remove('hidden');
+        spawnConfetti();
+        if (state.standingUp) toggleStandUp(false);
+        setTimeout(triggerAlignItems, 350);
+        Sound.correct();
+      } else {
+        fb.classList.add('bg-amber-50', 'border-amber-300', 'text-amber-900');
+        const hints = [];
+        if (!okA) hints.push(`再數一次「A：${nameA}」`);
+        if (!okB) hints.push(`再數一次「B：${nameB}」`);
+        if (okA && okB && !okCompare) hints.push(`數字都數對囉！再比比看 ${realA} 和 ${realB}`);
+        ft.textContent = `💪 快成功了！${hints.join('，')}，也可以按「讓蠟筆站起來比高！」來看看喔！`;
+        alignBtn.classList.add('hidden');
+        Sound.wrong();
+      }
+    });
+
+    document.getElementById('btn-next').addEventListener('click', () => {
+      state.questionNum++;
+      Sound.click();
+      generateQuestion(false);
+    });
+
+    /*************************************************************************
+     * 16. 主動畫迴圈
+     *************************************************************************/
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // 蠟筆落下與點擊彈跳
+      if (!standAnim.active) {
+        ['a', 'b'].forEach(side => {
+          const grp = crayonContainers[side];
+          if (!grp) return;
+          grp.children.forEach(c => {
+            if (!state.standingUp && c.userData.targetY !== undefined && c.position.y > c.userData.targetY) {
+              c.position.y = Math.max(c.userData.targetY, c.position.y - 0.09);
+            }
+            if (c.userData.bounceT > 0) {
+              c.userData.bounceT = Math.max(0, c.userData.bounceT - 0.06);
+              const offset = Math.sin(c.userData.bounceT * Math.PI) * 0.25;
+              c.scale.set(1 + offset * 0.12, 1 + offset * 0.25, 1 + offset * 0.12);
+            } else {
+              c.scale.set(1, 1, 1);
+            }
+          });
+        });
+      }
+
+      // 蠟筆站起來 / 躺回桌面平滑動畫
+      if (standAnim.active) {
+        standAnim.t = Math.min(1, standAnim.t + 0.055);
+        const ease = 1 - Math.pow(1 - standAnim.t, 3);
+        ['a', 'b'].forEach(side => {
+          const grp = crayonContainers[side];
+          if (!grp) return;
+          grp.children.forEach(c => {
+            if (c.userData.animStartPos && c.userData.animEndPos) {
+              c.position.lerpVectors(c.userData.animStartPos, c.userData.animEndPos, ease);
+              c.rotation.z = c.userData.animStartRotZ + (c.userData.animEndRotZ - c.userData.animStartRotZ) * ease;
+            }
+          });
+        });
+        if (standAnim.t >= 1) standAnim.active = false;
+      }
+
+      // 攝影機平滑過渡（俯視 <-> 站起來比高自動縮放）
+      if (camAnim) {
+        camAnim.t = Math.min(1, camAnim.t + 0.06);
+        const ease = 1 - Math.pow(1 - camAnim.t, 3);
+        camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+        currentCamTarget.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        camera.lookAt(currentCamTarget);
+        if (camAnim.t >= 1) camAnim = null;
+      }
+
+      // 物品對齊起點動畫
+      if (alignAnim) {
+        alignAnim.t = Math.min(1, alignAnim.t + 0.045);
+        const ease = 1 - Math.pow(1 - alignAnim.t, 3);
+        groupA.position.x = alignAnim.startAX + (alignAnim.endAX - alignAnim.startAX) * ease;
+        groupB.position.x = alignAnim.startBX + (alignAnim.endBX - alignAnim.startBX) * ease;
+        if (alignAnim.t >= 1) alignAnim = null;
+      }
+
+      // 彩帶粒子更新
+      for (let i = confettiParticles.length - 1; i >= 0; i--) {
+        const p = confettiParticles[i];
+        p.position.x += p.userData.vx;
+        p.position.y += p.userData.vy;
+        p.rotation.x += p.userData.vrx;
+        p.rotation.y += p.userData.vry;
+        if (p.position.y < -0.5) {
+          confettiGroup.remove(p);
+          confettiParticles.splice(i, 1);
+        }
+      }
+
+      updateFloatingLabels();
+      renderer.render(scene, camera);
+    }
+
+    function init() {
+      handleResize();
+      generateQuestion(false);
+      animate();
+    }
+
+    window.addEventListener('load', init);
+  </script>
+</body>
+</html>
